@@ -121,6 +121,13 @@ class ChatAnimatedList extends StatefulWidget {
   /// Physics for the scroll view.
   final ScrollPhysics? physics;
 
+  /// Callback triggered when the visible messages change.
+  ///
+  /// The callback receives a list of message IDs that are currently visible
+  /// in the viewport. This can be used to mark messages as read when they
+  /// become visible to the user.
+  final void Function(List<MessageID> visibleMessageIds)? onVisibleMessagesChanged;
+
   /// Creates an animated chat list.
   const ChatAnimatedList({
     super.key,
@@ -178,6 +185,7 @@ class ChatAnimatedList extends StatefulWidget {
     this.messagesGroupingMode,
     this.messageGroupingTimeoutInSeconds,
     this.physics,
+    this.onVisibleMessagesChanged,
   });
 
   @override
@@ -470,6 +478,9 @@ class _ChatAnimatedListState extends State<ChatAnimatedList>
               final context = _listKey.currentContext;
               return [if (context != null) context];
             },
+            onObserve: widget.onVisibleMessagesChanged != null
+                ? (result) => _handleVisibleMessagesChanged(result)
+                : null,
             child: CustomScrollView(
               controller: _scrollController,
               reverse: widget.reversed,
@@ -760,6 +771,31 @@ class _ChatAnimatedListState extends State<ChatAnimatedList>
           _scrollToBottomController.reverse();
         }
       }
+    }
+  }
+
+  /// Handles the visible messages change event from SliverViewObserver.
+  ///
+  /// Maps visible item indexes to message IDs and calls the callback.
+  void _handleVisibleMessagesChanged(ObserveModel result) {
+    if (widget.onVisibleMessagesChanged == null || _oldList.isEmpty) return;
+
+    final visibleIndexes = result.displayingChildIndexList;
+    if (visibleIndexes.isEmpty) return;
+
+    // Map visual indexes to message IDs
+    final visibleMessageIds = <MessageID>[];
+    for (final visualIndex in visibleIndexes) {
+      // Convert visual index back to content index using existing method
+      final contentIndex = visualPosition(visualIndex);
+
+      if (contentIndex >= 0 && contentIndex < _oldList.length) {
+        visibleMessageIds.add(_oldList[contentIndex].id);
+      }
+    }
+
+    if (visibleMessageIds.isNotEmpty) {
+      widget.onVisibleMessagesChanged!(visibleMessageIds);
     }
   }
 
