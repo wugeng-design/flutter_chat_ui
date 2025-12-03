@@ -1229,8 +1229,40 @@ class _ChatAnimatedListState extends State<ChatAnimatedList>
     Message newData,
     bool animated,
   ) {
-    _onRemoved(position, oldData, animated);
-    _onInserted(position, newData, animated);
+    // SliverAnimatedList does NOT re-call itemBuilder on setState for existing items.
+    // Using remove+insert with Duration.zero in the same frame causes Flutter to
+    // optimize them away. We must schedule the insert AFTER the remove completes.
+    //
+    // Key insight: We need to keep _oldList and SliverAnimatedList's internal state
+    // in sync at all times to avoid index errors.
+
+    // Calculate visual index BEFORE any modifications (for reversed list support)
+    final visualIndex = visualPosition(position);
+    final insertPosition = position;
+
+    // Step 1: Remove from both _oldList and SliverAnimatedList (synchronous)
+    _oldList.removeAt(position);
+    _listKey.currentState?.removeItem(
+      visualIndex,
+      (context, animation) => const SizedBox.shrink(),
+      duration: Duration.zero,
+    );
+
+    // Step 2: Schedule insert for next frame to ensure remove is fully processed
+    // This forces SliverAnimatedList to call itemBuilder with the new data
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_listKey.currentState == null) return;
+
+      // Insert into _oldList at the same position
+      _oldList.insert(insertPosition, newData);
+
+      // Insert into SliverAnimatedList at the correct visual index
+      // Since we just inserted, _oldList.length is back to N, so visualPosition works correctly
+      _listKey.currentState!.insertItem(
+        visualPosition(insertPosition),
+        duration: Duration.zero,
+      );
+    });
   }
 
   /// Handles a `Move` operation as identified by `diffutil.calculateDiff`.
