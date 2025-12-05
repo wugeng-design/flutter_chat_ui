@@ -1265,6 +1265,59 @@ class _ChatAnimatedListState extends State<ChatAnimatedList>
     });
   }
 
+  /// Handles an explicit `update` operation from ChatController.updateMessage().
+  ///
+  /// This is optimized for content-only updates (same message ID, different content)
+  /// such as upload progress updates. Unlike _onChanged which is called from diff
+  /// results, this method is designed to minimize layout jumps by:
+  /// 1. Keeping the old item visible while removing (using the old data for removal builder)
+  /// 2. Using scheduleMicrotask to perform insert in the same event loop (faster than postFrameCallback)
+  ///
+  /// The key insight is that SliverAnimatedList only re-renders items through
+  /// removeItem/insertItem calls, not through setState.
+  void _onUpdated(int position, Message oldData, Message newData) {
+    if (_listKey.currentState == null) return;
+
+    final visualIndex = visualPosition(position);
+
+    // Step 1: Remove from _oldList (to keep in sync with SliverAnimatedList internal state)
+    _oldList.removeAt(position);
+
+    // Step 2: Remove from SliverAnimatedList with old data for stable layout
+    _listKey.currentState!.removeItem(
+      visualIndex,
+      (context, animation) {
+        // Return the old item during removal animation to maintain size
+        // Duration.zero means this is never actually shown, but keeps layout stable
+        return widget.itemBuilder(
+          context,
+          oldData,
+          position,
+          animation,
+          messagesGroupingMode: widget.messagesGroupingMode,
+          messageGroupingTimeoutInSeconds: widget.messageGroupingTimeoutInSeconds,
+        );
+      },
+      duration: Duration.zero,
+    );
+
+    // Step 3: Insert new item via microtask (same event loop, after current sync code)
+    // This is faster than addPostFrameCallback which waits for next frame,
+    // reducing the window where layout is in an inconsistent state
+    scheduleMicrotask(() {
+      if (_listKey.currentState == null || !mounted) return;
+
+      // Insert into _oldList at the same position with new data
+      _oldList.insert(position, newData);
+
+      // Insert into SliverAnimatedList
+      _listKey.currentState!.insertItem(
+        visualPosition(position),
+        duration: Duration.zero,
+      );
+    });
+  }
+
   /// Handles a `Move` operation as identified by `diffutil.calculateDiff`.
   /// A move operation is treated as a removal from the `oldPos` followed by an
   /// insertion at an adjusted `newPos`.
@@ -1409,7 +1462,15 @@ class _ChatAnimatedListState extends State<ChatAnimatedList>
               op.index != null,
               'Index must be provided when updating a message.',
             );
-            _oldList[op.index!] = op.message!;
+            assert(
+              op.message != null,
+              'Message must be provided when updating a message.',
+            );
+            // For content-only updates (same message ID, different content like upload progress),
+            // we need to force SliverAnimatedList to rebuild the item.
+            // Unlike _onChanged which uses remove+insert across frames causing layout jumps,
+            // we use scheduleMicrotask to minimize the delay and reduce visual artifacts.
+            _onUpdated(op.index!, op.oldMessage!, op.message!);
             break;
         }
       }
