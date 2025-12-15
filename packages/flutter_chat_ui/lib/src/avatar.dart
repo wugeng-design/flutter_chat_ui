@@ -24,6 +24,9 @@ class Avatar extends StatelessWidget {
   /// Optional callback triggered when the avatar is tapped.
   final VoidCallback? onTap;
 
+  /// Optional callback triggered when the avatar is long-pressed.
+  final VoidCallback? onLongPress;
+
   /// Optional HTTP headers for authenticated image requests.
   /// Commonly used for authorization tokens, e.g., {'Authorization': 'Bearer token'}.
   final Map<String, String>? headers;
@@ -36,6 +39,7 @@ class Avatar extends StatelessWidget {
     this.backgroundColor,
     this.foregroundColor,
     this.onTap,
+    this.onLongPress,
     this.headers,
   });
 
@@ -90,8 +94,12 @@ class Avatar extends StatelessWidget {
       ),
     );
 
-    if (onTap != null) {
-      avatar = GestureDetector(onTap: onTap, child: avatar);
+    if (onTap != null || onLongPress != null) {
+      avatar = GestureDetector(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: avatar,
+      );
     }
 
     return avatar;
